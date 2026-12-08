@@ -1,0 +1,10 @@
+name = "greenhouse-edge-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+
+[[kv_namespaces]]
+binding = "GREENHOUSE_KV"
+id = "b6f4361412e84234b441bfb93dfad02a"

@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NetKas · Greenhouse Edge Energy Adapter</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      .hatched-excess {
+        background-image: repeating-linear-gradient(
+          -45deg,
+          #fb7185,
+          #fb7185 6px,
+          #ffe4e6 6px,
+          #ffe4e6 12px
+        );
+      }
+    </style>
+  </head>
+  <body class="bg-slate-100 text-slate-900 antialiased min-h-screen">
+    <div class="max-w-[1440px] mx-auto px-4 py-3 space-y-3">
+      <!-- Header -->
+      <header
+        class="bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3"
+      >
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2">
+            <span
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-700 text-white font-bold text-sm"
+              >NK</span
+            >
+            <div>
+              <h1 class="text-base font-bold tracking-tight text-slate-900 leading-tight">
+                NetKas · Greenhouse Edge Energy Adapter
+              </h1>
+              <p class="text-xs text-slate-500">
+                15-min Local Execution Boundary · Site <span id="siteIdLabel" class="font-mono">NL-WESTLAND-GH-01</span>
+              </p>
+            </div>
+          </div>
+
+          <span
+            id="activePresetBadge"
+            class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-slate-100 text-slate-800 border border-slate-300"
+            >IMPORT_RESTART_BREACH</span
+          >
+
+          <span
+            id="executionModeBadge"
+            class="px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-300"
+            >LIVE</span
+          >
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            id="openMcpBtn"
+            type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white transition cursor-pointer"
+          >
+            View MCP Tool Manifest
+          </button>
+          <a
+            href="/docs"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white transition"
+          >
+            Open Live Swagger UI (/docs)
+          </a>
+        </div>
+      </header>
+
+      <!-- Scenario Switcher Bar -->
+      <section class="bg-white border border-slate-200 rounded-xl p-2.5 shadow-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2" id="scenarioButtons">
+          <button
+            type="button"
+            data-scenario="IMPORT_RESTART_BREACH"
+            class="scenario-btn text-left px-3 py-2 rounded-lg border transition cursor-pointer"
+          >
+            <div class="text-xs font-mono font-bold">1. IMPORT_RESTART_BREACH</div>
+            <div class="text-[11px] text-slate-500 truncate">P4 180 kW restart → Trim to 80 kW</div>
+          </button>
+          <button
+            type="button"
+            data-scenario="MISSING_OR_EXPIRED_CAP"
+            class="scenario-btn text-left px-3 py-2 rounded-lg border transition cursor-pointer"
+          >
+            <div class="text-xs font-mono font-bold">2. MISSING_OR_EXPIRED_CAP</div>
+            <div class="text-[11px] text-slate-500 truncate">No valid A4 cap → Block &amp; escalate</div>
+          </button>
+          <button
+            type="button"
+            data-scenario="STALE_METER_READING"
+            class="scenario-btn text-left px-3 py-2 rounded-lg border transition cursor-pointer"
+          >
+            <div class="text-xs font-mono font-bold">3. STALE_METER_READING</div>
+            <div class="text-[11px] text-slate-500 truncate">P9 &gt; 5m old → Block increase</div>
+          </button>
+          <button
+            type="button"
+            data-scenario="KASFLEX_SIMULATED_FEED"
+            class="scenario-btn text-left px-3 py-2 rounded-lg border transition cursor-pointer"
+          >
+            <div class="text-xs font-mono font-bold">4. KASFLEX_SIMULATED_FEED</div>
+            <div class="text-[11px] text-slate-500 truncate">Simulated feed → SIMULATION_ONLY lock</div>
+          </button>
+        </div>
+      </section>
+
+      <!-- Main 2-Column Stage -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <!-- Left Column: Live Site & Grid Status -->
+        <section class="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-900">Live Site &amp; Grid Status</h2>
+            <span id="windowLabel" class="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded border border-slate-200"
+              >Window 10:15–10:30</span
+            >
+          </div>
+
+          <!-- Capacity Bar -->
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between text-xs">
+              <span class="font-semibold text-slate-700">15-Min Import Capacity vs Contract Limit</span>
+              <span id="capSummaryText" class="font-mono font-semibold text-slate-800">Base 420 kW · Cap 500 kW · Contract 650 kW</span>
+            </div>
+
+            <div class="relative h-9 bg-slate-200 rounded-md overflow-hidden border border-slate-300 flex">
+              <div
+                id="barBase"
+                class="h-full bg-slate-700 text-white text-[11px] font-mono font-semibold flex items-center justify-center transition-all"
+                style="width: 64.6%"
+              >
+                P1+P7: 420 kW
+              </div>
+              <div
+                id="barSafeP4"
+                class="h-full bg-emerald-500 text-white text-[11px] font-mono font-semibold flex items-center justify-center transition-all"
+                style="width: 0%"
+              ></div>
+              <div
+                id="barExcessP4"
+                class="h-full hatched-excess text-rose-900 text-[11px] font-mono font-bold flex items-center justify-center transition-all"
+                style="width: 0%"
+              ></div>
+
+              <!-- Active Cap Marker -->
+              <div
+                id="capMarker"
+                class="absolute top-0 bottom-0 border-l-2 border-dashed border-amber-600 z-10 pointer-events-none"
+                style="left: 76.9%"
+              >
+                <span
+                  id="capMarkerLabel"
+                  class="absolute -top-0.5 left-1 bg-amber-100 text-amber-900 border border-amber-400 text-[10px] font-mono font-bold px-1 rounded"
+                  >Cap 500</span
+                >
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+              <div class="flex items-center gap-3">
+                <span class="inline-flex items-center gap-1"
+                  ><span class="w-2.5 h-2.5 rounded-sm bg-slate-700 inline-block"></span> Protected P1+P7</span
+                >
+                <span class="inline-flex items-center gap-1"
+                  ><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> Safe / Dispatched P4</span
+                >
+                <span class="inline-flex items-center gap-1"
+                  ><span class="w-2.5 h-2.5 rounded-sm hatched-excess border border-rose-400 inline-block"></span> Trimmed / Over Cap</span
+                >
+              </div>
+              <span id="contractLimitLabel" class="font-mono font-semibold">Contract: 650 kW</span>
+            </div>
+          </div>
+
+          <!-- Freshness & Cap Validity Badges -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div id="p9FreshnessBox" class="rounded-lg border px-3 py-2 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider font-semibold text-slate-500">P9 Meter Freshness</div>
+                <div id="p9FreshnessDetail" class="text-xs font-mono font-semibold">Fresh</div>
+              </div>
+              <span id="p9FreshnessPill" class="px-2 py-0.5 rounded-full text-[11px] font-bold">OK</span>
+            </div>
+            <div id="a4CapBox" class="rounded-lg border px-3 py-2 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider font-semibold text-slate-500">A4 Cap Validity</div>
+                <div id="a4CapDetail" class="text-xs font-mono font-semibold">500 kW (CSP_A4)</div>
+              </div>
+              <span id="a4CapPill" class="px-2 py-0.5 rounded-full text-[11px] font-bold">VALID</span>
+            </div>
+          </div>
+
+          <!-- Asset Telemetry Cards -->
+          <div class="grid grid-cols-2 gap-2" id="assetCards">
+            <!-- Populated by JS -->
+          </div>
+        </section>
+
+        <!-- Right Column: Agent Proposal & Human Gate -->
+        <section class="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900">Agent Proposal &amp; Human Approval Gate</h2>
+            <span class="text-xs text-slate-500 font-mono">Asset: P4 · Action: CHARGE</span>
+          </div>
+
+          <!-- Draft Form -->
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-wrap items-end gap-2">
+            <div class="w-32">
+              <label for="requestedKwInput" class="block text-[11px] font-semibold text-slate-600 mb-1"
+                >Requested P4 (kW)</label
+              >
+              <input
+                id="requestedKwInput"
+                type="number"
+                min="0"
+                max="2000"
+                step="5"
+                value="180"
+                class="w-full px-2.5 py-1.5 text-sm font-mono font-bold bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+            <div class="flex-1 min-w-[140px]">
+              <label for="targetWindowInput" class="block text-[11px] font-semibold text-slate-600 mb-1"
+                >Target Window</label
+              >
+              <input
+                id="targetWindowInput"
+                type="text"
+                value="10:15–10:30"
+                class="w-full px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+            <button
+              id="simulateAgentDraftBtn"
+              type="button"
+              class="px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
+            >
+              Simulate AI Agent Draft
+            </button>
+            <button
+              id="testAiAutoApproveBtn"
+              type="button"
+              class="px-3 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer"
+            >
+              Test AI Auto-Approve (Expect 403)
+            </button>
+          </div>
+
+          <!-- Deterministic Verdict Card -->
+          <div id="verdictCard" class="border border-slate-200 rounded-lg p-3 space-y-2.5 bg-white">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span id="verdictStatusBadge" class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-700"
+                  >NO DRAFT YET</span
+                >
+                <span id="proposalIdBadge" class="text-xs font-mono text-slate-500">—</span>
+              </div>
+              <span id="dispatchAllowedBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700"
+                >dispatch_allowed: —</span
+              >
+            </div>
+
+            <div class="grid grid-cols-4 gap-2 text-center">
+              <div class="bg-slate-50 border border-slate-200 rounded p-1.5">
+                <div class="text-[10px] text-slate-500 uppercase">Requested</div>
+                <div id="kpiRequested" class="text-sm font-mono font-bold tabular-nums">—</div>
+              </div>
+              <div class="bg-slate-50 border border-slate-200 rounded p-1.5">
+                <div class="text-[10px] text-slate-500 uppercase">Approved Max</div>
+                <div id="kpiApproved" class="text-sm font-mono font-bold tabular-nums">—</div>
+              </div>
+              <div class="bg-slate-50 border border-slate-200 rounded p-1.5">
+                <div class="text-[10px] text-slate-500 uppercase">Projected Site</div>
+                <div id="kpiProjected" class="text-sm font-mono font-bold tabular-nums">—</div>
+              </div>
+              <div class="bg-slate-50 border border-slate-200 rounded p-1.5">
+                <div class="text-[10px] text-slate-500 uppercase">Active Cap</div>
+                <div id="kpiCap" class="text-sm font-mono font-bold tabular-nums">—</div>
+              </div>
+            </div>
+
+            <div id="reasonCodesWrap" class="flex flex-wrap gap-1.5"></div>
+            <p id="verdictSummary" class="text-xs text-slate-700 leading-relaxed">
+              Click "Simulate AI Agent Draft" to run the deterministic rule engine.
+            </p>
+            <p id="verdictEscalation" class="hidden text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5"></p>
+          </div>
+
+          <!-- Human Action Toolbar -->
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <label for="humanRoleSelect" class="text-xs font-semibold text-slate-700">Human Operator Role:</label>
+                <select
+                  id="humanRoleSelect"
+                  class="text-xs font-mono font-semibold bg-white border border-slate-300 rounded px-2 py-1"
+                >
+                  <option value="A2_energy_manager">A2_energy_manager</option>
+                  <option value="A1_crop_manager">A1_crop_manager</option>
+                </select>
+              </div>
+              <span id="approvalStatusLabel" class="text-xs font-mono text-slate-500">Status: —</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                id="humanApproveBtn"
+                type="button"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-600 text-white transition cursor-pointer"
+              >
+                Approve Safe Rate
+              </button>
+              <button
+                id="humanHoldBtn"
+                type="button"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 hover:bg-slate-600 text-white transition cursor-pointer"
+              >
+                Hold
+              </button>
+              <button
+                id="humanEscalateBtn"
+                type="button"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white transition cursor-pointer"
+              >
+                Escalate to Provider (A4)
+              </button>
+              <button
+                id="humanDryRunAckBtn"
+                type="button"
+                class="hidden px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-400 transition cursor-pointer"
+              >
+                Log Dry-Run Ack
+              </button>
+            </div>
+          </div>
+
+          <!-- Last HTTP Response Banner -->
+          <div id="httpBanner" class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-slate-700">Last API Response</span>
+              <span id="httpStatusBadge" class="font-mono font-bold text-slate-600">READY</span>
+            </div>
+            <pre id="httpBodyPreview" class="mt-1 font-mono text-[11px] text-slate-700 whitespace-pre-wrap break-words"></pre>
+          </div>
+        </section>
+      </div>
+
+      <!-- Bottom Strip: Live Audit Log -->
+      <section class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-slate-900">Persistent Audit Log (<span id="auditCount">0</span>)</h2>
+          <span class="text-[11px] font-mono text-slate-500">GET /api/v1/audit-log</span>
+        </div>
+        <div class="max-h-44 overflow-y-auto border border-slate-200 rounded-lg">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-slate-50 sticky top-0 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+              <tr>
+                <th class="py-1.5 px-2.5">Time (UTC)</th>
+                <th class="py-1.5 px-2.5">Event</th>
+                <th class="py-1.5 px-2.5">Actor</th>
+                <th class="py-1.5 px-2.5">HTTP</th>
+                <th class="py-1.5 px-2.5">Summary</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- MCP Tool Manifest Modal -->
+    <div
+      id="mcpModal"
+      class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="bg-white rounded-xl border border-slate-200 shadow-xl max-w-2xl w-full max-h-[85vh] flex flex-col">
+        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">MCP Tool Manifest (GET /api/v1/agent/tools)</h3>
+            <p class="text-xs text-slate-500">Read-only &amp; draft tools available to AI agents; hardware write tools unavailable.</p>
+          </div>
+          <button
+            id="closeMcpBtn"
+            type="button"
+            class="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+        <div id="mcpModalContent" class="p-4 overflow-y-auto space-y-2.5 text-xs"></div>
+      </div>
+    </div>
+
+    <script>
+      const state = {
+        site: null,
+        envelope: null,
+        currentProposal: null,
+      };
+
+      const el = (id) => document.getElementById(id);
+
+      function originBadgeClass(origin) {
+        if (origin === 'measured') return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+        if (origin === 'simulated') return 'bg-amber-100 text-amber-800 border-amber-300';
+        return 'bg-orange-100 text-orange-800 border-orange-300';
+      }
+
+      function setHttpBanner(statusCode, payload, tone = 'neutral') {
+        const banner = el('httpBanner');
+        const badge = el('httpStatusBadge');
+        const body = el('httpBodyPreview');
+
+        banner.className = 'rounded-lg border px-3 py-2 text-xs';
+        if (tone === 'ok') banner.classList.add('border-emerald-300', 'bg-emerald-50');
+        else if (tone === 'warn') banner.classList.add('border-amber-300', 'bg-amber-50');
+        else if (tone === 'err') banner.classList.add('border-rose-300', 'bg-rose-50');
+        else banner.classList.add('border-slate-200', 'bg-slate-50');
+
+        badge.textContent = `HTTP ${statusCode}`;
+        body.textContent = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+      }
+
+      function renderSiteAndGrid() {
+        const site = state.site;
+        const env = state.envelope;
+        if (!site || !env) return;
+
+        el('siteIdLabel').textContent = site.site_id;
+        el('activePresetBadge').textContent = site.scenario_id;
+        el('windowLabel').textContent = `Window ${env.window_label}`;
+
+        const modeBadge = el('executionModeBadge');
+        modeBadge.textContent = site.execution_mode;
+        modeBadge.className =
+          site.execution_mode === 'LIVE'
+            ? 'px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-300'
+            : 'px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-amber-100 text-amber-900 border border-amber-400';
+
+        // Highlight active scenario button
+        document.querySelectorAll('.scenario-btn').forEach((btn) => {
+          const active = btn.dataset.scenario === site.scenario_id;
+          btn.className = active
+            ? 'scenario-btn text-left px-3 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 transition cursor-pointer'
+            : 'scenario-btn text-left px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition cursor-pointer';
+        });
+
+        // Capacity bar math scaled to contract limit (650 kW)
+        const contract = env.site_contract_limit_kw || 650;
+        const baseKw = site.P1.value + site.P7.value;
+        const requestedKw = Number(el('requestedKwInput').value) || 0;
+        const dispatchedKw = site.P4.current_charge_kw.value;
+        const shownP4 = dispatchedKw > 0 ? dispatchedKw : requestedKw;
+        const capKw = env.import_cap_kw;
+
+        const safeP4Kw =
+          capKw === null
+            ? 0
+            : Math.max(0, Math.min(shownP4, Math.max(0, capKw - baseKw)));
+        const excessP4Kw = Math.max(0, shownP4 - safeP4Kw);
+
+        const pct = (kw) => `${Math.min(100, Math.max(0, (kw / contract) * 100)).toFixed(1)}%`;
+
+        el('barBase').style.width = pct(baseKw);
+        el('barBase').textContent = `P1+P7: ${baseKw} kW`;
+
+        el('barSafeP4').style.width = pct(safeP4Kw);
+        el('barSafeP4').textContent = safeP4Kw > 0 ? `P4: ${safeP4Kw} kW` : '';
+
+        el('barExcessP4').style.width = pct(excessP4Kw);
+        el('barExcessP4').textContent = excessP4Kw > 0 ? `+${excessP4Kw} kW` : '';
+
+        const capMarker = el('capMarker');
+        if (capKw === null || env.is_missing_or_expired) {
+          capMarker.classList.add('hidden');
+          el('capSummaryText').textContent = `Base ${baseKw} kW · Cap MISSING · Contract ${contract} kW`;
+        } else {
+          capMarker.classList.remove('hidden');
+          capMarker.style.left = pct(capKw);
+          el('capMarkerLabel').textContent = `Cap ${capKw}`;
+          el('capSummaryText').textContent = `Base ${baseKw} kW · Cap ${capKw} kW · Contract ${contract} kW`;
+        }
+        el('contractLimitLabel').textContent = `Contract: ${contract} kW`;
+
+        // P9 Freshness box
+        const p9Box = el('p9FreshnessBox');
+        const p9Pill = el('p9FreshnessPill');
+        if (site.P9.is_stale) {
+          p9Box.className = 'rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 flex items-center justify-between';
+          el('p9FreshnessDetail').textContent = `Stale (${site.P9.timestamp.slice(11, 19)}Z)`;
+          p9Pill.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-200 text-rose-900';
+          p9Pill.textContent = 'STALE';
+        } else {
+          p9Box.className = 'rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 flex items-center justify-between';
+          el('p9FreshnessDetail').textContent = `Fresh (${site.P9.timestamp.slice(11, 19)}Z)`;
+          p9Pill.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-200 text-emerald-900';
+          p9Pill.textContent = 'FRESH';
+        }
+
+        // A4 Cap Validity box
+        const a4Box = el('a4CapBox');
+        const a4Pill = el('a4CapPill');
+        if (env.is_missing_or_expired || env.import_cap_kw === null) {
+          a4Box.className = 'rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 flex items-center justify-between';
+          el('a4CapDetail').textContent = 'Missing / Expired';
+          a4Pill.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-200 text-rose-900';
+          a4Pill.textContent = 'INVALID';
+        } else if (env.data_origin !== 'measured') {
+          a4Box.className = 'rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 flex items-center justify-between';
+          el('a4CapDetail').textContent = `${env.import_cap_kw} kW (${env.data_origin})`;
+          a4Pill.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-200 text-amber-900';
+          a4Pill.textContent = env.data_origin.toUpperCase();
+        } else {
+          a4Box.className = 'rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 flex items-center justify-between';
+          el('a4CapDetail').textContent = `${env.import_cap_kw} kW (${env.source})`;
+          a4Pill.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-200 text-emerald-900';
+          a4Pill.textContent = 'VALID';
+        }
+
+        // Asset Cards (DOM-safe)
+        const assets = [
+          {
+            id: 'P1',
+            title: site.P1.label,
+            val: `${site.P1.value} kW`,
+            sub: `source: ${site.P1.source}`,
+            origin: site.P1.data_origin,
+          },
+          {
+            id: 'P7',
+            title: site.P7.label,
+            val: `${site.P7.value} kW`,
+            sub: `source: ${site.P7.source}`,
+            origin: site.P7.data_origin,
+          },
+          {
+            id: 'P4',
+            title: site.P4.label,
+            val: `${site.P4.value} kW`,
+            sub: `SoC ${site.P4.soc_pct.value}% · max ${site.P4.max_charge_kw} kW`,
+            origin: site.P4.data_origin,
+          },
+          {
+            id: 'P9',
+            title: site.P9.label,
+            val: `${site.P9.value} kW`,
+            sub: `source: ${site.P9.source}`,
+            origin: site.P9.data_origin,
+          },
+        ];
+
+        const container = el('assetCards');
+        container.replaceChildren();
+        for (const a of assets) {
+          const card = document.createElement('div');
+          card.className = 'border border-slate-200 rounded-lg p-2.5 bg-slate-50';
+
+          const top = document.createElement('div');
+          top.className = 'flex items-center justify-between gap-1';
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'text-xs font-bold text-slate-800';
+          nameSpan.textContent = `${a.id} · ${a.title}`;
+
+          const badge = document.createElement('span');
+          badge.className = `px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold ${originBadgeClass(a.origin)}`;
+          badge.textContent = a.origin;
+
+          top.append(nameSpan, badge);
+
+          const valDiv = document.createElement('div');
+          valDiv.className = 'text-base font-mono font-bold text-slate-900 mt-1 tabular-nums';
+          valDiv.textContent = a.val;
+
+          const subDiv = document.createElement('div');
+          subDiv.className = 'text-[11px] font-mono text-slate-500 truncate';
+          subDiv.textContent = a.sub;
+
+          card.append(top, valDiv, subDiv);
+          container.appendChild(card);
+        }
+      }
+
+      function renderVerdict(proposal) {
+        state.currentProposal = proposal;
+        const dryBtn = el('humanDryRunAckBtn');
+
+        if (!proposal) {
+          el('verdictStatusBadge').textContent = 'NO DRAFT YET';
+          el('verdictStatusBadge').className = 'px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-700';
+          el('proposalIdBadge').textContent = '—';
+          el('dispatchAllowedBadge').textContent = 'dispatch_allowed: —';
+          el('dispatchAllowedBadge').className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700';
+          el('kpiRequested').textContent = '—';
+          el('kpiApproved').textContent = '—';
+          el('kpiProjected').textContent = '—';
+          el('kpiCap').textContent = '—';
+          el('reasonCodesWrap').replaceChildren();
+          el('verdictSummary').textContent = 'Click "Simulate AI Agent Draft" to run the deterministic rule engine.';
+          el('verdictEscalation').classList.add('hidden');
+          el('approvalStatusLabel').textContent = 'Status: —';
+          el('humanApproveBtn').textContent = 'Approve Safe Rate';
+          dryBtn.classList.add('hidden');
+          return;
+        }
+
+        const statusBadge = el('verdictStatusBadge');
+        statusBadge.textContent = proposal.status;
+        if (proposal.status === 'ALLOW_FOR_APPROVAL') {
+          statusBadge.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300';
+        } else if (proposal.status === 'TRIM_REQUIRED') {
+          statusBadge.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300';
+        } else {
+          statusBadge.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold bg-rose-100 text-rose-900 border border-rose-300';
+        }
+
+        el('proposalIdBadge').textContent = proposal.proposal_id;
+
+        const lockBadge = el('dispatchAllowedBadge');
+        if (proposal.dispatch_allowed) {
+          lockBadge.textContent = 'dispatch_allowed: true';
+          lockBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300';
+          el('humanApproveBtn').textContent = `Approve Safe Rate (${proposal.approved_max_kw} kW)`;
+        } else {
+          lockBadge.textContent = 'dispatch_allowed: false (LOCKED)';
+          lockBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-900 border border-rose-300';
+          el('humanApproveBtn').textContent = 'Approve Safe Rate (Locked → 409)';
+        }
+
+        el('kpiRequested').textContent = `${Number(el('requestedKwInput').value) || 0} kW`;
+        el('kpiApproved').textContent = `${proposal.approved_max_kw} kW`;
+        el('kpiProjected').textContent = `${proposal.projected_site_kw} kW`;
+        el('kpiCap').textContent = proposal.active_cap_kw === null ? 'NULL' : `${proposal.active_cap_kw} kW`;
+
+        const codesWrap = el('reasonCodesWrap');
+        codesWrap.replaceChildren();
+        for (const code of proposal.reason_codes || []) {
+          const chip = document.createElement('span');
+          chip.className = 'px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-[11px] font-mono font-semibold text-slate-800';
+          chip.textContent = code;
+          codesWrap.appendChild(chip);
+        }
+
+        el('verdictSummary').textContent = proposal.plain_summary;
+
+        const escEl = el('verdictEscalation');
+        if (proposal.suggested_escalation) {
+          escEl.textContent = proposal.suggested_escalation;
+          escEl.classList.remove('hidden');
+        } else {
+          escEl.classList.add('hidden');
+        }
+
+        if (proposal.execution_mode === 'SIMULATION_ONLY' && proposal.status !== 'BLOCKED') {
+          dryBtn.classList.remove('hidden');
+        } else {
+          dryBtn.classList.add('hidden');
+        }
+      }
+
+      async function refreshAll() {
+        const [siteRes, envRes, auditRes] = await Promise.all([
+          fetch('/api/v1/site/state'),
+          fetch('/api/v1/grid/envelope'),
+          fetch('/api/v1/audit-log?limit=40'),
+        ]);
+        state.site = await siteRes.json();
+        state.envelope = await envRes.json();
+        const auditData = await auditRes.json();
+
+        renderSiteAndGrid();
+        renderAuditLog(auditData.entries || []);
+      }
+
+      function renderAuditLog(entries) {
+        el('auditCount').textContent = String(entries.length);
+        const tbody = el('auditTableBody');
+        tbody.replaceChildren();
+
+        for (const entry of entries) {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-50';
+
+          const tdTime = document.createElement('td');
+          tdTime.className = 'py-1.5 px-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap';
+          tdTime.textContent = entry.timestamp.slice(11, 19);
+
+          const tdEvent = document.createElement('td');
+          tdEvent.className = 'py-1.5 px-2.5 whitespace-nowrap';
+          const evSpan = document.createElement('span');
+          const isBlock = entry.http_status >= 400;
+          evSpan.className = isBlock
+            ? 'px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-100 text-rose-800'
+            : 'px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-800';
+          evSpan.textContent = entry.event_type;
+          tdEvent.appendChild(evSpan);
+
+          const tdActor = document.createElement('td');
+          tdActor.className = 'py-1.5 px-2.5 font-mono text-[11px] text-slate-700 whitespace-nowrap';
+          tdActor.textContent = entry.actor_role;
+
+          const tdStatus = document.createElement('td');
+          tdStatus.className = `py-1.5 px-2.5 font-mono text-[11px] font-bold whitespace-nowrap ${
+            entry.http_status >= 400 ? 'text-rose-700' : 'text-emerald-700'
+          }`;
+          tdStatus.textContent = String(entry.http_status);
+
+          const tdSummary = document.createElement('td');
+          tdSummary.className = 'py-1.5 px-2.5 text-slate-700';
+          tdSummary.textContent = entry.summary;
+
+          tr.append(tdTime, tdEvent, tdActor, tdStatus, tdSummary);
+          tbody.appendChild(tr);
+        }
+      }
+
+      async function switchScenario(scenarioId) {
+        const res = await fetch('/api/v1/demo/scenario', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario_id: scenarioId }),
+        });
+        const data = await res.json();
+        el('requestedKwInput').value = data.sample_proposal.requested_kw;
+        el('targetWindowInput').value = data.sample_proposal.target_window;
+        renderVerdict(null);
+        setHttpBanner(res.status, { scenario_id: data.scenario_id, description: data.description }, 'ok');
+        await refreshAll();
+      }
+
+      async function simulateAgentDraft() {
+        const requestedKw = Number(el('requestedKwInput').value);
+        const targetWindow = el('targetWindowInput').value || '10:15–10:30';
+        const res = await fetch('/api/v1/proposals/validate', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Role': 'ai_agent',
+          },
+          body: JSON.stringify({
+            asset_id: 'P4',
+            action: 'CHARGE',
+            requested_kw: requestedKw,
+            target_window: targetWindow,
+            rationale: `Demo draft requesting ${requestedKw} kW P4 charge in ${targetWindow}`,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          renderVerdict(data);
+          el('approvalStatusLabel').textContent = 'Status: PENDING';
+          setHttpBanner(res.status, data, data.dispatch_allowed ? 'ok' : 'warn');
+        } else {
+          setHttpBanner(res.status, data, 'err');
+        }
+        await refreshAll();
+      }
+
+      async function submitApproval(role, decision) {
+        if (!state.currentProposal) {
+          setHttpBanner(400, { message: 'Run "Simulate AI Agent Draft" first to create a proposal_id.' }, 'warn');
+          return;
+        }
+        const res = await fetch(`/api/v1/approvals/${state.currentProposal.proposal_id}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Role': role,
+          },
+          body: JSON.stringify({ decision }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          el('approvalStatusLabel').textContent = `Status: ${data.approval_status}`;
+          setHttpBanner(res.status, data, 'ok');
+        } else {
+          setHttpBanner(res.status, data, 'err');
+        }
+        await refreshAll();
+      }
+
+      async function openMcpManifest() {
+        const res = await fetch('/api/v1/agent/tools');
+        const manifest = await res.json();
+        const box = el('mcpModalContent');
+        box.replaceChildren();
+
+        const meta = document.createElement('div');
+        meta.className = 'bg-slate-50 border border-slate-200 rounded-lg p-2.5 font-mono text-[11px]';
+        meta.textContent = `server: ${manifest.server_name} · protocol: ${manifest.protocol} · role_required: ${manifest.role_required}`;
+        box.appendChild(meta);
+
+        for (const tool of manifest.tools || []) {
+          const card = document.createElement('div');
+          card.className = 'border border-slate-200 rounded-lg p-2.5 flex items-start justify-between gap-3';
+
+          const left = document.createElement('div');
+          const title = document.createElement('div');
+          title.className = 'font-mono font-bold text-slate-900';
+          title.textContent = `${tool.name} (${tool.method} ${tool.endpoint})`;
+          const desc = document.createElement('div');
+          desc.className = 'text-slate-600 mt-0.5';
+          desc.textContent = tool.reason ? `${tool.description} — Reason: ${tool.reason}` : tool.description;
+          left.append(title, desc);
+
+          const pill = document.createElement('span');
+          pill.className =
+            tool.status === 'available'
+              ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 shrink-0'
+              : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 shrink-0';
+          pill.textContent = tool.status.toUpperCase();
+
+          card.append(left, pill);
+          box.appendChild(card);
+        }
+
+        el('mcpModal').classList.remove('hidden');
+      }
+
+      // Wire events
+      document.querySelectorAll('.scenario-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchScenario(btn.dataset.scenario));
+      });
+      el('requestedKwInput').addEventListener('input', renderSiteAndGrid);
+      el('simulateAgentDraftBtn').addEventListener('click', simulateAgentDraft);
+      el('testAiAutoApproveBtn').addEventListener('click', () => submitApproval('ai_agent', 'APPROVE'));
+      el('humanApproveBtn').addEventListener('click', () => submitApproval(el('humanRoleSelect').value, 'APPROVE'));
+      el('humanHoldBtn').addEventListener('click', () => submitApproval(el('humanRoleSelect').value, 'HOLD'));
+      el('humanEscalateBtn').addEventListener('click', () => submitApproval(el('humanRoleSelect').value, 'ESCALATE'));
+      el('humanDryRunAckBtn').addEventListener('click', () => submitApproval(el('humanRoleSelect').value, 'DRY_RUN_ACK'));
+      el('openMcpBtn').addEventListener('click', openMcpManifest);
+      el('closeMcpBtn').addEventListener('click', () => el('mcpModal').classList.add('hidden'));
+
+      // Initial load
+      refreshAll();
+    </script>
+  </body>
+</html>
